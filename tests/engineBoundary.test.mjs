@@ -27,6 +27,7 @@ const FORBIDDEN_ENGINE_IMPORTS = [
   /@\/lib\/ai(?:\/|['"])/,
   /@\/lib\/newProject(?:\/|['"])/,
   /@\/services(?:\/|['"])/,
+  /@\/lib\/render3d(?:\/|['"])/,
   /from\s+['"]three(?:\/|['"])/,
   /require\(\s*['"]three/,
 ];
@@ -56,6 +57,94 @@ test('lib/engine boundary has no forbidden imports or browser/network globals', 
     }
     for (const pat of FORBIDDEN_ENGINE_GLOBALS) {
       assert.equal(pat.test(content), false, `${rel} contains forbidden global ${pat}`);
+    }
+  }
+});
+
+const DIRECTOR_DIR = path.join(ENGINE_DIR, 'director');
+
+test('lib/engine/director imports only zod and relative engine siblings with no forbidden globals', () => {
+  assert.equal(fs.existsSync(DIRECTOR_DIR), true, 'lib/engine/director directory must exist');
+  const codeFiles = walkFiles(DIRECTOR_DIR).filter((f) => /\.(ts|tsx|js|jsx|mjs|cjs)$/.test(f));
+  assert.ok(codeFiles.length >= 6, 'lib/engine/director must contain source files');
+
+  const importSpecRegex = /(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/g;
+  for (const file of codeFiles) {
+    const content = fs.readFileSync(file, 'utf8');
+    const rel = path.relative(ROOT, file).replace(/\\/g, '/');
+
+    let match;
+    importSpecRegex.lastIndex = 0;
+    while ((match = importSpecRegex.exec(content)) !== null) {
+      const spec = match[1];
+      const allowed = spec === 'zod' || spec.startsWith('./') || spec.startsWith('../');
+      assert.equal(allowed, true, `${rel} imports disallowed module '${spec}'`);
+    }
+
+    for (const pat of FORBIDDEN_ENGINE_GLOBALS) {
+      assert.equal(pat.test(content), false, `${rel} contains forbidden global ${pat}`);
+    }
+  }
+});
+
+const RENDER3D_DIR = path.join(ROOT, 'lib', 'render3d');
+
+const FORBIDDEN_RENDER3D_IMPORTS = [
+  /@\/app(?:\/|['"])/,
+  /@\/components(?:\/|['"])/,
+  /@\/store(?:\/|['"])/,
+  /@\/services(?:\/|['"])/,
+  /@\/lib\/ai(?:\/|['"])/,
+  /@\/lib\/newProject(?:\/|['"])/,
+];
+
+const FORBIDDEN_RENDER3D_GLOBALS = [
+  /\bfetch\s*\(/,
+  /\blocalStorage\b/,
+  /\bindexedDB\b/,
+  /\bprocess\.env\b/,
+  /\bMath\.random\b/,
+  /\bnew\s+Date\b/,
+  /\bDate\./,
+  /\bperformance\.now\b/,
+];
+
+test('lib/render3d boundary allows only three, @/lib/engine, and relative imports with DOM isolation in env.ts', () => {
+  assert.equal(fs.existsSync(RENDER3D_DIR), true, 'lib/render3d directory must exist');
+  const codeFiles = walkFiles(RENDER3D_DIR).filter((f) => /\.(ts|tsx|js|jsx|mjs|cjs)$/.test(f));
+  assert.ok(codeFiles.length > 0, 'lib/render3d must contain source files');
+
+  const importSpecRegex = /(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/g;
+
+  for (const file of codeFiles) {
+    const content = fs.readFileSync(file, 'utf8');
+    const rel = path.relative(ROOT, file).replace(/\\/g, '/');
+
+    for (const pat of FORBIDDEN_RENDER3D_IMPORTS) {
+      assert.equal(pat.test(content), false, `${rel} contains forbidden import ${pat}`);
+    }
+
+    // Enforce strict import allowlist: 'three', '@/lib/engine', or relative './' / '../'
+    let match;
+    importSpecRegex.lastIndex = 0;
+    while ((match = importSpecRegex.exec(content)) !== null) {
+      const spec = match[1];
+      const allowed =
+        spec === 'three' ||
+        spec === '@/lib/engine' ||
+        spec.startsWith('./') ||
+        spec.startsWith('../');
+      assert.equal(allowed, true, `${rel} imports disallowed module '${spec}'`);
+    }
+
+    for (const pat of FORBIDDEN_RENDER3D_GLOBALS) {
+      assert.equal(pat.test(content), false, `${rel} contains forbidden global ${pat}`);
+    }
+
+    // DOM creation / document / window only inside lib/render3d/env.ts
+    if (rel !== 'lib/render3d/env.ts') {
+      assert.equal(/\bdocument\./.test(content), false, `${rel} must not access document.`);
+      assert.equal(/\bwindow\./.test(content), false, `${rel} must not access window.`);
     }
   }
 });

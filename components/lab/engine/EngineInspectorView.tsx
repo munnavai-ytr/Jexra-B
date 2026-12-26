@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -33,10 +34,32 @@ import { fetchAndMergeUserProjects, getSupabaseClient } from '@/services/supabas
 import { useAppStore } from '@/store/useAppStore';
 import { TopDownSchematic } from './TopDownSchematic';
 
-type InspectorTab = 'spec' | 'report' | 'timeline' | 'frame' | 'registry';
+const InspectorPreviewPanel = dynamic(
+  () => import('./InspectorPreviewPanel').then((m) => m.InspectorPreviewPanel),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="w-full flex justify-center py-6">
+        <div
+          className="w-full aspect-[9/16] rounded-2xl border border-[var(--jx-border)] bg-[var(--jx-surface)] flex items-center justify-center text-xs text-[var(--jx-text-2)] gap-2"
+          style={{
+            maxHeight: 'min(72dvh, 640px)',
+            maxWidth: 'calc(min(72dvh, 640px) * 9 / 16)',
+          }}
+        >
+          <Loader2 className="w-4 h-4 animate-spin text-[var(--jx-accent)]" />
+          <span>Loading 3D preview…</span>
+        </div>
+      </div>
+    ),
+  }
+);
+
+type InspectorTab = 'preview' | 'spec' | 'report' | 'timeline' | 'frame' | 'registry';
 const LAST_SAMPLE_KEY = 'jexra_engine_inspector_sample_v1';
 
 const TABS: { id: InspectorTab; label: string }[] = [
+  { id: 'preview', label: 'Preview' },
   { id: 'spec', label: 'Spec' },
   { id: 'report', label: 'Report' },
   { id: 'timeline', label: 'Timeline' },
@@ -70,7 +93,7 @@ export function EngineInspectorView() {
     [registry]
   );
 
-  const [activeTab, setActiveTab] = useState<InspectorTab>('spec');
+  const [activeTab, setActiveTab] = useState<InspectorTab>('preview');
   const [selectedSampleId, setSelectedSampleId] = useState<string>('orbit_cube');
   const [jsonText, setJsonText] = useState<string>(() =>
     JSON.stringify(ENGINE_SAMPLES[0].spec, null, 2)
@@ -343,6 +366,22 @@ export function EngineInspectorView() {
         </div>
       </nav>
 
+      {/* 0. PREVIEW */}
+      {activeTab === 'preview' &&
+        (activeSpec ? (
+          <InspectorPreviewPanel spec={activeSpec} registry={registry} />
+        ) : (
+          <section className="rounded-[18px] bg-[var(--jx-surface)] border border-[var(--jx-border)] p-6 text-center space-y-2">
+            <AlertCircle className="w-6 h-6 text-rose-500 mx-auto" />
+            <p className="text-sm font-semibold text-[var(--jx-text)]">
+              Cannot preview invalid spec
+            </p>
+            <p className="text-xs text-[var(--jx-text-2)]">
+              Open the Report tab to inspect validation errors or select a sample in Spec.
+            </p>
+          </section>
+        ))}
+
       {/* 1. SPEC */}
       {activeTab === 'spec' && (
         <section className="space-y-4">
@@ -350,7 +389,7 @@ export function EngineInspectorView() {
             <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--jx-text-3)]">
               Samples
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {ENGINE_SAMPLES.map((entry) => {
                 const active = selectedSampleId === entry.id;
                 return (

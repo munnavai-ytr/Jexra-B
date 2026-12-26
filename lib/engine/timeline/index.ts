@@ -14,6 +14,7 @@ export type { BehaviorTransformState, BehaviorContext } from './behaviors';
 export {
   layoutScenes,
   locateTime,
+  evaluateSceneAt,
   evaluateFrame,
   skeletonFromPlan,
 } from './timeline';

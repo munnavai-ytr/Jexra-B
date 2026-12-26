@@ -159,14 +159,39 @@ function isNodeVisible(node: SpecNode, localT: number, parentVisible: boolean): 
   return true;
 }
 
-export function evaluateFrame(
+function evaluateCaptionsAt(spec: VideoSpec, t: number): FrameCaptionWord[] | undefined {
+  if (spec.captions.mode !== 'words' || !spec.captions.words || spec.captions.words.length === 0) {
+    return undefined;
+  }
+  const active: FrameCaptionWord[] = [];
+  for (let i = 0; i < spec.captions.words.length; i += 1) {
+    const w = spec.captions.words[i];
+    if (t >= w.t0 && t <= w.t1) {
+      const span = Math.max(0.001, w.t1 - w.t0);
+      active.push({
+        text: w.text,
+        wordIndex: i,
+        progress: clamp((t - w.t0) / span, 0, 1),
+      });
+    }
+  }
+  return active.length > 0 ? active : undefined;
+}
+
+/**
+ * Evaluates a single scene at scene-local time `localT` with no transition info.
+ * Used directly by the renderer to freeze outgoing scenes at `localT = scene.dur`.
+ */
+export function evaluateSceneAt(
   spec: VideoSpec,
   registry: ModuleRegistry,
-  rawT: number
+  sceneIndex: number,
+  rawLocalT: number
 ): FrameState {
-  const located = locateTime(spec, rawT);
-  const scene = spec.scenes[located.sceneIndex];
-  const localT = located.local;
+  const safeIndex = clamp(Math.trunc(sceneIndex), 0, Math.max(0, spec.scenes.length - 1));
+  const scene = spec.scenes[safeIndex];
+  const localT = clamp(rawLocalT, 0, scene.dur);
+  const t = scene.start + localT;
   const seed = spec.meta.seed;
   const palette = spec.palette;
 
@@ -291,29 +316,11 @@ export function evaluateFrame(
     }
   }
 
-  // Active captions
-  let caption: FrameCaptionWord[] | undefined;
-  if (spec.captions.mode === 'words' && spec.captions.words && spec.captions.words.length > 0) {
-    const active: FrameCaptionWord[] = [];
-    for (let i = 0; i < spec.captions.words.length; i += 1) {
-      const w = spec.captions.words[i];
-      if (located.t >= w.t0 && located.t <= w.t1) {
-        const span = Math.max(0.001, w.t1 - w.t0);
-        active.push({
-          text: w.text,
-          wordIndex: i,
-          progress: clamp((located.t - w.t0) / span, 0, 1),
-        });
-      }
-    }
-    if (active.length > 0) {
-      caption = active;
-    }
-  }
+  const caption = evaluateCaptionsAt(spec, t);
 
   const frame: FrameState = {
-    t: located.t,
-    sceneIndex: located.sceneIndex,
+    t,
+    sceneIndex: safeIndex,
     localT,
     background,
     camera: {
@@ -331,6 +338,30 @@ export function evaluateFrame(
     },
   };
 
+  if (caption) {
+    frame.caption = caption;
+  }
+
+  return frame;
+}
+
+export function evaluateFrame(
+  spec: VideoSpec,
+  registry: ModuleRegistry,
+  rawT: number
+): FrameState {
+  const located = locateTime(spec, rawT);
+  const frame = evaluateSceneAt(spec, registry, located.sceneIndex, located.local);
+  if (frame.t !== located.t) {
+    frame.t = located.t;
+    const caption = evaluateCaptionsAt(spec, located.t);
+    if (caption) {
+      frame.caption = caption;
+    } else {
+      delete frame.caption;
+    }
+  }
+
   if (located.transition) {
     frame.transition = {
       type: located.transition.type,
@@ -338,10 +369,6 @@ export function evaluateFrame(
       ...(located.transition.dir ? { dir: located.transition.dir } : {}),
       fromScene: located.transition.fromIndex,
     };
-  }
-
-  if (caption) {
-    frame.caption = caption;
   }
 
   return frame;
